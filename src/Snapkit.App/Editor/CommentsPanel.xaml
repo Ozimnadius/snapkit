@@ -5,7 +5,30 @@
     <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource PanelBorderBrush}"
             BorderThickness="1" CornerRadius="12" Padding="14,12">
         <DockPanel>
-            <TextBlock DockPanel.Dock="Top" Text="Комментарии" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+            <Thumb x:Name="MoveHandle" DockPanel.Dock="Top" Cursor="SizeAll" Margin="0,0,0,10"
+                   ToolTip="Потяните за заголовок, чтобы переместить панель">
+                <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                        <Grid Background="Transparent">
+                            <TextBlock Text="Комментарии" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock Text="&#xE76F;" FontFamily="{StaticResource IconFont}" HorizontalAlignment="Right"
+                                       VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
+
+            <Thumb x:Name="ResizeHandle" DockPanel.Dock="Bottom" HorizontalAlignment="Left"
+                   Width="20" Height="16" Margin="-9,0,0,-8" Cursor="SizeNESW"
+                   ToolTip="Потяните за угол, чтобы изменить ширину и высоту панели">
+                <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                        <Grid Background="Transparent">
+                            <Path Data="M 3,4 L 12,13 M 3,9 L 7,13" Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1.5" />
+                        </Grid>
+                    </ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
 
             <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
                 <TextBlock Text="Комментарий к снимку" Foreground="{DynamicResource MutedTextBrush}" FontSize="12" Margin="0,0,0,6" />

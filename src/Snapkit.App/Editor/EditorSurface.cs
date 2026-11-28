@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Snapkit.App.Imaging;
@@ -30,6 +31,7 @@ public sealed class EditorSurface : UserControl
     private const double PanelGap = 12;
     private const double CommentsFullWidth = 300;
     private const double CommentsMinWidth = 200;
+    private const double CommentsMinHeight = 200;
     private const double NoteGap = 8;
 
     // Последние выбранные инструмент, варианты групп, цвет и толщина запоминаются между снимками
@@ -47,6 +49,7 @@ public sealed class EditorSurface : UserControl
     private readonly Canvas _textLayer = new();
     private readonly EditorToolbar _toolbar = new();
     private readonly CommentsPanel _comments = new();
+    private Rect _commentsBounds = Rect.Empty;
     private readonly AnnotationHistory _history;
 
     private RectI _region;
@@ -127,6 +130,8 @@ public sealed class EditorSurface : UserControl
         _toolbar.HelpClicked += (_, _) => ToggleShortcuts();
 
         _comments.SetSnapshotNote(context.SnapshotNote);
+        ConnectCommentsHandle(_comments.MoveHandle, resize: false);
+        ConnectCommentsHandle(_comments.ResizeHandle, resize: true);
         _comments.SnapshotNoteChanged += (_, note) => _snapshotNote = note;
         _comments.ItemClicked += (_, id) =>
         {
@@ -754,21 +759,22 @@ public sealed class EditorSurface : UserControl
 
     /// <summary>
     /// Левый край панели инструментов (в единицах WPF): по левому краю снимка, в пределах экрана
-    /// и не под панелью комментариев — она во всю высоту экрана и закрыла бы кнопки инструментов.
+    /// и по возможности рядом с панелью комментариев, если они пересекаются по высоте.
     /// Если рядом с панелью комментариев места нет, панель инструментов ложится поверх неё,
     /// но все кнопки остаются на экране.
     /// </summary>
-    internal static double ToolbarLeft(double regionLeft, double barWidth, double screenWidth, double panelLeft, double panelWidth)
+    internal static double ToolbarLeft(double regionLeft, double barWidth, double screenWidth, double panelLeft, double panelWidth,
+        bool overlapsVertically = true)
     {
         var rightmost = Math.Max(ScreenMargin, screenWidth - barWidth - ScreenMargin);
         var left = Math.Clamp(regionLeft, ScreenMargin, rightmost);
         var panelRight = panelLeft + panelWidth;
-        if (left < panelRight + PanelGap && left + barWidth > panelLeft - PanelGap)
+        if (overlapsVertically && left < panelRight + PanelGap && left + barWidth > panelLeft - PanelGap)
             left = Math.Clamp(panelLeft < screenWidth / 2 ? panelRight + PanelGap : panelLeft - PanelGap - barWidth, ScreenMargin, rightmost);
         return left;
     }
 
-    /// <summary>Левый край панели комментариев: она всегда справа (так удобнее пользователю).</summary>
+    /// <summary>Начальное положение панели комментариев у правого края рабочей области.</summary>
     internal static double CommentsLeft(double workRight, double panelWidth) => workRight - panelWidth - PanelGap;
 
     /// <summary>
@@ -792,20 +798,69 @@ public sealed class EditorSurface : UserControl
         Canvas.SetLeft(_textLayer, left);
         Canvas.SetTop(_textLayer, top);
 
+        LayoutPanels();
+    }
+
+    private Rect CommentsWorkArea => new(_context.WorkArea.X / Scale, _context.WorkArea.Y / Scale,
+        _context.WorkArea.Width / Scale, _context.WorkArea.Height / Scale);
+
+    private void ConnectCommentsHandle(Thumb handle, bool resize)
+    {
+        Point startPointer = default;
+        Rect startBounds = Rect.Empty;
+        handle.DragStarted += (_, _) =>
+        {
+            startPointer = Mouse.GetPosition(_layer);
+            startBounds = _commentsBounds;
+        };
+        handle.DragDelta += (_, _) =>
+        {
+            var delta = Mouse.GetPosition(_layer) - startPointer;
+            _commentsBounds = DragComments(startBounds, delta, CommentsWorkArea, resize);
+            LayoutPanels();
+        };
+    }
+
+    internal static Rect DragComments(Rect start, Vector delta, Rect work, bool resize)
+    {
+        if (resize)
+        {
+            // За нижний левый угол: верхний правый угол остаётся на месте.
+            var maxWidth = start.Right - work.Left;
+            var maxHeight = work.Bottom - start.Top;
+            var width = Math.Clamp(start.Width - delta.X, Math.Min(CommentsMinWidth, maxWidth), maxWidth);
+            var height = Math.Clamp(start.Height + delta.Y, Math.Min(CommentsMinHeight, maxHeight), maxHeight);
+            return new Rect(start.Right - width, start.Top, width, height);
+        }
+
+        var left = Math.Clamp(start.X + delta.X, work.Left, Math.Max(work.Left, work.Right - start.Width));
+        var top = Math.Clamp(start.Y + delta.Y, work.Top, Math.Max(work.Top, work.Bottom - start.Height));
+        return new Rect(left, top, start.Width, start.Height);
+    }
+
+    private void LayoutPanels()
+    {
         _toolbar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var size = _toolbar.DesiredSize;
+        var work = CommentsWorkArea;
+        if (_commentsBounds.IsEmpty)
+        {
+            var width = Math.Min(work.Width, CommentsWidth(work.Width, size.Width));
+            var height = Math.Min(work.Height, Math.Max(CommentsMinHeight, work.Height - 2 * PanelGap));
+            _commentsBounds = new Rect(Math.Max(work.Left, CommentsLeft(work.Right, width)),
+                Math.Min(work.Top + PanelGap, work.Bottom - height), width, height);
+        }
+        _comments.Width = _commentsBounds.Width;
+        _comments.Height = _commentsBounds.Height;
+        Canvas.SetLeft(_comments, _commentsBounds.Left);
+        Canvas.SetTop(_comments, _commentsBounds.Top);
 
-        // Панель комментариев — всегда у правого края рабочей области
-        _comments.Width = CommentsWidth(Width, size.Width);
-        var workTop = _context.WorkArea.Y / Scale;
-        var workRight = (_context.WorkArea.X + _context.WorkArea.Width) / Scale;
-        var panelLeft = CommentsLeft(workRight, _comments.Width);
-        _comments.Height = Math.Max(200, WorkBottom - workTop - 2 * PanelGap);
-        Canvas.SetLeft(_comments, panelLeft);
-        Canvas.SetTop(_comments, workTop + PanelGap);
-
+        var left = _region.X / Scale;
+        var top = _region.Y / Scale;
         var bottom = (_region.Y + _region.Height) / Scale;
-        Canvas.SetLeft(_toolbar, ToolbarLeft(left, size.Width, Width, panelLeft, _comments.Width));
-        Canvas.SetTop(_toolbar, ToolbarTop(top, bottom, size.Height, workTop, WorkBottom));
+        var barTop = ToolbarTop(top, bottom, size.Height, work.Top, work.Bottom);
+        var overlaps = barTop < _commentsBounds.Bottom + PanelGap && barTop + size.Height > _commentsBounds.Top - PanelGap;
+        Canvas.SetLeft(_toolbar, ToolbarLeft(left, size.Width, Width, _commentsBounds.Left, _commentsBounds.Width, overlaps));
+        Canvas.SetTop(_toolbar, barTop);
     }
 }

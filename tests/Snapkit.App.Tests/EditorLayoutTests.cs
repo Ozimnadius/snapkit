@@ -111,7 +111,33 @@ public class EditorLayoutTests
     [Theory]
     [InlineData(1920)]
     [InlineData(0)]   // монитор слева от основного
-    public void CommentsPanel_IsAlwaysOnTheRight(double workRight)
-        // Пользователь попросил: панель комментариев — справа, где бы ни был снимок
+    public void CommentsPanel_StartsOnTheRight(double workRight)
         => Assert.Equal(workRight - PanelWidth - Gap, EditorSurface.CommentsLeft(workRight, PanelWidth));
+
+    [Theory]
+    [InlineData(-90, 40, 410, 100)]
+    [InlineData(-2000, -2000, 40, 32)]
+    [InlineData(2000, 2000, 740, 392)]
+    public void CommentsPanel_MovesInsideWorkArea(double dx, double dy, double x, double y)
+    {
+        var start = new Rect(500, 60, 300, 240);
+        var work = new Rect(40, 32, 1000, 600);
+        Assert.Equal(new Rect(x, y, 300, 240), EditorSurface.DragComments(start, new Vector(dx, dy), work, resize: false));
+    }
+
+    [Theory]
+    [InlineData(40, -20, 260, 220)]
+    [InlineData(2000, -2000, 200, 200)]
+    [InlineData(-2000, 2000, 760, 572)]
+    public void CommentsPanel_ResizesAroundTopRightCorner(double dx, double dy, double width, double height)
+    {
+        var start = new Rect(500, 60, 300, 240);
+        var work = new Rect(40, 32, 1000, 600);
+        Assert.Equal(new Rect(start.Right - width, start.Top, width, height),
+            EditorSurface.DragComments(start, new Vector(dx, dy), work, resize: true));
+    }
+
+    [Fact]
+    public void Toolbar_StaysByRegionBelowShortenedCommentsPanel()
+        => Assert.Equal(200, EditorSurface.ToolbarLeft(200, BarWidth, Screen, 260, PanelWidth, overlapsVertically: false));
 }
